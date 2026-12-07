@@ -86,6 +86,8 @@ SFX_HEADING = page_heading("SES EFEKTİ", "Sahneye sesini ver.",
                            "İsteğini anlat; yapay zekâ telifsiz (CC0) kütüphaneden en uygun sesleri bulsun.")
 TRANSCRIBE_HEADING = page_heading("SESTEN YAZIYA", "Konuşmayı metne dök.",
                                   "Video ya da ses dosyanı ver; Gemini metni ve istersen zamanlı altyazısını çıkarsın.")
+DUB_HEADING = page_heading("SESTEN DUBLAJA", "Konuşmanı temizle, yeniden seslendir.",
+                           "Ses ya da videonu ver; döküm alınır, 'ııı'lar kesilir, dublaj aynı sürede kurulur.")
 MAP_HEADING = page_heading("HARİTA ANİMASYONU", "Hikâyeni haritada yürüt.",
                            "Durakları yaz; kamera haritada uçsun, rota kendini çizsin.")
 UPSCALE_HEADING = page_heading("VİDEO BÜYÜTME", "Kliplerini 1080×1920'ye taşı.",

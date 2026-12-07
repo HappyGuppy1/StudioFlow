@@ -91,9 +91,21 @@ def pencereler(bloklar, toplam_sure):
     """
     sonuc = []
     for sira, blok in enumerate(bloklar):
-        bitis = bloklar[sira + 1]["bas"] if sira + 1 < len(bloklar) else max(toplam_sure, blok["son"])
-        sonuc.append(max(0.1, bitis - blok["bas"]))
+        sonuc.append(max(0.1, _pencere_sonu(bloklar, sira, toplam_sure) - blok["bas"]))
     return sonuc
+
+
+def _pencere_sonu(bloklar, sira, toplam_sure):
+    """Bloğun penceresinin sonu: sonraki bloğun başı (son blokta videonun sonu).
+
+    Blokta `bitis` varsa pencere en geç orada biter: sesten dublajda kesilen dolgunun
+    yeri sessiz kalsın diye çeviri bütçesi ve hızlandırma bu sınıra göre hesaplanır.
+    """
+    blok = bloklar[sira]
+    bitis = bloklar[sira + 1]["bas"] if sira + 1 < len(bloklar) else max(toplam_sure, blok["son"])
+    if blok.get("bitis") is not None:
+        bitis = min(bitis, max(float(blok["bitis"]), blok["son"]))
+    return bitis
 
 
 def kelime_butcesi(sure, oran=1.0):
@@ -156,7 +168,7 @@ def yerlestir(bloklar, sureler, toplam_sure, azami_hiz=AZAMI_HIZ):
     sonuc, onceki_son = [], 0.0
     for sira, (blok, sure) in enumerate(zip(bloklar, sureler)):
         bas = max(blok["bas"], onceki_son)
-        bitis = bloklar[sira + 1]["bas"] if sira + 1 < len(bloklar) else max(toplam_sure, blok["son"])
+        bitis = _pencere_sonu(bloklar, sira, toplam_sure)
         kullanilabilir = max(0.1, bitis - bas)
         hiz = 1.0
         if sure > kullanilabilir:
@@ -205,6 +217,30 @@ def karistir(dosyalar, yerlesim, toplam_sure, cikti):
     np.clip(zemin, -1.0, 1.0, out=zemin)
     sf.write(str(cikti), zemin, oran, subtype="PCM_16")
     return len(zemin) / oran
+
+
+def sureye_esitle(yol, sure, sonum=0.04):
+    """WAV dosyasını tam `sure` saniyeye (örneğine kadar) getir; kırpılan saniyeyi döndür.
+
+    Kısaysa sonu sessizlikle tamamlanır, uzunsa kırpılır ve son `sonum` saniye
+    yumuşakça kısılır (kesik "çıt" sesi olmasın). Sesten dublajda çıktının kaynakla
+    birebir aynı uzunlukta olması bu adımla garanti edilir.
+    """
+    ses, oran = sf.read(str(yol), dtype="float32", always_2d=True)
+    hedef = int(round(sure * oran))
+    kirpilan = max(0, len(ses) - hedef) / oran
+    if len(ses) > hedef:
+        tasan = ses[hedef:]
+        ses = ses[:hedef].copy()
+        if np.max(np.abs(tasan)) > 1e-3 and hedef:
+            n = min(hedef, int(sonum * oran))
+            ses[hedef - n:] *= np.linspace(1.0, 0.0, n, dtype="float32")[:, None]
+        else:
+            kirpilan = 0.0          # yalnızca sessizlik kırpıldı
+    elif len(ses) < hedef:
+        ses = np.vstack([ses, np.zeros((hedef - len(ses), ses.shape[1]), dtype="float32")])
+    sf.write(str(yol), ses, oran, subtype="PCM_16")
+    return kirpilan
 
 
 # ── büyük parçalı seslendirme ────────────────────────────────────────────────

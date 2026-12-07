@@ -26,6 +26,7 @@ from studioflow.arayuz.sayfa_seslendirme_promptu import SeslendirmePromptuSayfas
 from studioflow.arayuz.sayfa_tasarim_promptu import TasarimPromptuSayfasi
 from studioflow.arayuz.sayfa_video import VideoAraciSayfasi
 from studioflow.arayuz.sayfa_yazi_araci import YaziAraciSayfasi
+from studioflow.arayuz.sayfa_dublaj_araci import DublajAraciSayfasi
 from studioflow.cekirdek import depolama, temizlik
 from studioflow.cekirdek.yollar import ASSETS, OUTPUTS, ROOT
 from studioflow.proje import depo
@@ -46,6 +47,7 @@ class Uygulama:
         self.muzik = MuzikAraciSayfasi()
         self.efekt = EfektAraciSayfasi()
         self.yazi = YaziAraciSayfasi()
+        self.dublaj = DublajAraciSayfasi()
         self.buyutme = BuyutmeAraciSayfasi()
         self.harita = HaritaAraciSayfasi()
         self.arastirma = ArastirmaAraciSayfasi()
@@ -60,7 +62,7 @@ class Uygulama:
         # Olay bağlama sırası: eski app.py'deki bağlantı sırasına en yakın düzen.
         self.sayfalar = [self.hesaplar, self.ayarlar, self.video, self.ses, self.gorsel,
                          self.karakter,
-                         self.prompt, self.muzik, self.efekt, self.yazi, self.buyutme, self.arastirma, self.konu_bul,
+                         self.prompt, self.muzik, self.efekt, self.yazi, self.dublaj, self.buyutme, self.arastirma, self.konu_bul,
                          self.seslendirme_promptu, self.tasarim_promptu, self.proje, self.harita]
 
     def kur(self):
@@ -110,7 +112,7 @@ class Uygulama:
             # ── Araçlar: on aracı tek sekme altında toplar ───────────────────────────
             # Üst çubukta **Araçlar** durur; basınca hemen altında ikinci sekme çubuğu
             # açılır: Fotoğraftan video · Görsel üret · Sabit karakter · Seslendirme · Prompt · Müzik üret ·
-            # Ses efekti üret · Sesten yazıya · Video büyütme · Harita animasyonu.
+            # Ses efekti üret · Sesten yazıya · Sesten dublaja · Video büyütme · Harita animasyonu.
             # Prompt'un kendi alt düğmeleri vardır (Araştırma → … → Sahne planla). Sarmalayıcı
             # bağlamlar girinti yerine elle açılıp kapatılır: `__enter__` yalnızca geçerli
             # bağlamı değiştirir, satır girintisinin bir etkisi yoktur; böylece araçların
@@ -128,6 +130,7 @@ class Uygulama:
             self.muzik.kur(b)
             self.efekt.kur(b)
             self.yazi.kur(b)
+            self.dublaj.kur(b)
             self.buyutme.kur(b)
             self.harita.kur(b)
             # Araçlar sekmesinin sarmalayıcılarını kapat (açılış sırasının tersi).
