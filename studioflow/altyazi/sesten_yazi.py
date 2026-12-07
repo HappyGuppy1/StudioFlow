@@ -45,7 +45,8 @@ TUR_BEKLEMELERI = (30, 60, 90)
 GECICI_TEKRAR = 6
 
 # Dolgu sözcükleri: "eee", "ııı", "hmm" ve uzatmaları. Noktalama atılıp karşılaştırılır.
-_DOLGU = re.compile(r"^(?:e{2,}h?|ı{2,}|a{3,}|h?m{2,}|hı+m*|ı?mm+|eh+)$")
+# "aa", "ıh", "ööm" da dolgudur (konuşurken duraksama); tek harfli "a", "e" kelime olabilir.
+_DOLGU = re.compile(r"^(?:e{2,}[hm]*|ı{2,}[hm]*|ı+h+m*|a{2,}h?|ö{2,}m*|h?m{2,}|hı+m*|ı?mm+|eh+)$")
 _CUMLE_SONU = re.compile(r"[.!?…][\"'”’)]*$")
 # Paragraf: cümle sonundan sonra bu kadar saniyelik duraklama yeni paragraf başlatır.
 PARAGRAF_BOSLUGU = 2.0
@@ -123,6 +124,12 @@ def _buyut(kelime):
         return kelime
     ilk = "İ" if kelime[0] == "i" else kelime[0].upper()
     return ilk + kelime[1:]
+
+
+def dolgu_araliklari(kelimeler):
+    """Dolgu sözcüklerinin zaman aralıkları `[(baş, son)]`: sesten dublajda bu yerler
+    sessiz kalır (bkz. `sesten_dublaj`)."""
+    return [(bas, son) for bas, son, kelime in kelimeler if dolgu_mu(kelime)]
 
 
 def dolgulari_ayikla(kelimeler):
@@ -238,8 +245,9 @@ def yaziya_dok(kaynak, cikti_klasoru, dil="", zamanli=True, terimler=(), bekle=t
         (calisma / f"parca_{no + 1:02d}.txt").write_text(metin + "\n", encoding="utf-8")
         yield f"Parça {no + 1}/{adet} tamam · '{hesap}' hesabı · {len(metin.split())} kelime"
 
-    dosyalar = []
+    dosyalar, dolgular = [], []
     if zamanli:
+        dolgular = dolgu_araliklari(kelimeler)
         kelimeler, atilan = dolgulari_ayikla(kelimeler)
         metin = kelimelerden_metin(kelimeler)
         if atilan:
@@ -258,7 +266,8 @@ def yaziya_dok(kaynak, cikti_klasoru, dil="", zamanli=True, terimler=(), bekle=t
     metin_yolu = cikti / f"{kaynak.stem}.txt"
     metin_yolu.write_text(metin + "\n", encoding="utf-8")
     return {"metin": metin, "dosyalar": [metin_yolu] + dosyalar, "notlar": notlar,
-            "parca": adet, "sure": toplam}
+            "parca": adet, "sure": toplam, "kelimeler": kelimeler if zamanli else [],
+            "dolgular": dolgular}
 
 
 def _saat(saniye):

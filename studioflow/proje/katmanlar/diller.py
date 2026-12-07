@@ -419,6 +419,8 @@ def _dil_sesi_uret(ad, dil, cevir, provider, edge_ses, gemini_model, gemini_ses,
 # Sahneli dublajın blok sesleri burada birikir; iş **başarıyla** bitince silinir. Kota
 # yarıda biterse üretilmiş bloklar kalır, yeniden denemede yalnızca eksikler üretilir.
 SAHNE_DUBLAJ_KLASORU = "dublaj-sahne"
+# Süre eşitlemede (sesten dublaj) sona taşan son bloğun en fazla hızlandırılması.
+SON_BLOK_AZAMI_HIZ = 1.35
 
 
 # Tek istekte çevrilen blok sayısı. 121 blok tek istekte gidince akıl yürüten model
@@ -514,34 +516,50 @@ def _dinle(veri, ses_yolu, kod):
 
 
 def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemini_model,
-                    gemini_ses, hiz, ton, ceviri_ai=""):
+                    gemini_ses, hiz, ton, ceviri_ai="", bloklar=None, calisma_kok=None,
+                    paket=None, tam_sure=False):
     """Dublajı sahne sahne kur (bkz. `sahne_dublaji`).
 
     Üreteçtir: arayüz paketleri verir, sonunda `(ses, altyazı dosyaları, metin, notlar)`
     döndürür; başarısızsa mesajı vermiş olarak `None` döndürür.
+
+    Projesiz kullanım (Araçlar › Sesten dublaja): `bloklar` hazır verilir, ara dosyalar
+    `calisma_kok` altına yazılır ve durum mesajları `paket(mesaj)` ile paketlenir.
+    `tam_sure=True` çıktıyı **örneğine kadar** kaynağın süresine eşitler: son blok sona
+    taşarsa `SON_BLOK_AZAMI_HIZ`'a kadar hızlandırılır, sonra dosya tam o uzunluğa
+    tamamlanır/kırpılır (bkz. `sahne_dublaji.sureye_esitle`).
     """
+    if paket is None:
+        def paket(mesaj):
+            return _dublaj_paketi(veri, klasor, mesaj)
+
+    def _calisma(ad):
+        return Path(calisma_kok) / ad if calisma_kok else calisma_klasoru(veri, ad)
+
     ayar = veri["ayarlar"]["ses"]
-    bloklar = sahne_dublaji.bloklari_kur(veri["adimlar"])
+    if bloklar is None:
+        bloklar = sahne_dublaji.bloklari_kur(veri.get("adimlar") or [])
     if not bloklar:
-        yield _dublaj_paketi(veri, klasor, "Adımların metni yok; sahneli dublaj kurulamadı.")
+        yield paket("Adımların metni yok; sahneli dublaj kurulamadı.")
         return None
-    toplam = max([float(a.get("end") or 0.0) for a in veri["adimlar"]]
+    toplam = max([float(a.get("end") or 0.0) for a in veri.get("adimlar") or []]
+                 + [float(b["son"]) for b in bloklar]
                  + [float((veri.get("ses") or {}).get("sure") or 0.0)])
     pencereler = sahne_dublaji.pencereler(bloklar, toplam)
     butceler = [sahne_dublaji.kelime_butcesi(sure) for sure in pencereler]
     cevrilecek = bool(cevir) and kod != (ayar.get("dil") or "")
     metinler, notlar = [blok["text"] for blok in bloklar], []
     if cevrilecek:
-        yield _dublaj_paketi(veri, klasor, f"{len(bloklar)} sahne bloğu {LANGUAGES[kod]} "
+        yield paket(f"{len(bloklar)} sahne bloğu {LANGUAGES[kod]} "
                                            "diline, sahne sürelerine sığacak şekilde çevriliyor…")
         metinler, hata = _blok_cevir(veri, kod, bloklar, butceler, ceviri_ai)
         if metinler is None:
-            yield _dublaj_paketi(veri, klasor, "Metin çevrilemedi: " + hata)
+            yield paket("Metin çevrilemedi: " + hata)
             return None
         notlar.append(f"{len(bloklar)} blok sahne süresine göre çevrildi")
 
     kimlik = hesap_kimligi(veri)
-    onbellek = calisma_klasoru(veri, SAHNE_DUBLAJ_KLASORU) / kayit_ad
+    onbellek = _calisma(SAHNE_DUBLAJ_KLASORU) / kayit_ad
     onbellek.mkdir(parents=True, exist_ok=True)
     ses_adi = gemini_ses if provider == "gemini" else edge_ses
 
@@ -560,7 +578,7 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
                 voice=gemini_ses, style=(ayar.get("stil") or VARSAYILAN_STIL) + stil_ek,
                 token=kimlik["hf_token"], reference=None, exaggeration=0.5, cfg=0.5,
                 edge_voice=edge_ses, rate=hiz, pitch=ton, subtitles=False,
-                hedef_klasor=calisma_klasoru(veri, "dublaj"))):
+                hedef_klasor=_calisma("dublaj"))):
             if ses_yolu:
                 son = Path(ses_yolu)
         if not son or not son.is_file():
@@ -571,7 +589,7 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
 
     def hepsini_seslendir(siralar):
         for adim_no, sira in enumerate(siralar, 1):
-            yield _dublaj_paketi(veri, klasor, f"Blok {adim_no}/{len(siralar)} seslendiriliyor…")
+            yield paket(f"Blok {adim_no}/{len(siralar)} seslendiriliyor…")
             dosyalar[sira] = seslendir(sira, metinler[sira])
             # Tek başına okunan blok: hem kendisi hem ardından gelen blok bir okuma başıdır.
             okuma_baslari.update(s for s in (sira, sira + 1) if s < len(bloklar))
@@ -602,7 +620,7 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
                 for sira in siralar:
                     dosyalar[sira] = blok_yolu(sira)
                 continue
-            yield _dublaj_paketi(veri, klasor, f"Parça {no}/{len(parcalar)} seslendiriliyor "
+            yield paket(f"Parça {no}/{len(parcalar)} seslendiriliyor "
                                                f"({len(siralar)} blok, tek okuma)…")
             parca_metinleri = [metinler[sira] for sira in siralar]
             try:
@@ -623,7 +641,7 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
             ses = ses.mean(axis=1)
             kelimeler = []
             if len(siralar) > 1 and not duyulmaz:
-                yield _dublaj_paketi(veri, klasor, f"Parça {no}/{len(parcalar)} dinleniyor "
+                yield paket(f"Parça {no}/{len(parcalar)} dinleniyor "
                                                    "(blok sınırları bulunuyor)…")
                 try:
                     kelimeler = _dinle(veri, parca, kod)
@@ -646,7 +664,7 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
         yerlesim = sahne_dublaji.yerlestir(bloklar, sureler, toplam)
         kisa = sahne_dublaji.kisaltilacaklar(yerlesim) if cevrilecek else []
         if kisa:
-            yield _dublaj_paketi(veri, klasor, f"{len(kisa)} blok sahnesine sığmadı; daha kısa "
+            yield paket(f"{len(kisa)} blok sahnesine sığmadı; daha kısa "
                                                "çevrilip yeniden seslendiriliyor…")
             yeni_butce = [sahne_dublaji.kisa_butce(len(metinler[sira].split()), sureler[sira],
                                                    pencereler[sira]) for sira in kisa]
@@ -660,13 +678,13 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
                 yerlesim = sahne_dublaji.yerlestir(bloklar, sureler, toplam)
                 notlar.append(f"{len(kisa)} blok kısaltıldı")
     except Exception as exc:
-        yield _dublaj_paketi(veri, klasor, "Dublaj üretilemedi: "
+        yield paket("Dublaj üretilemedi: "
                              + ses_hatasi_temizle(exc, kimlik["gemini_key"], kimlik["hf_token"])
                              + " Üretilen bloklar saklandı; yeniden denediğinde kalanlar üretilir.")
         return None
 
     # Hızlandırma: penceresine sığmayan blok `atempo` ile (perdesi değişmeden) sıkıştırılır.
-    calisma = calisma_klasoru(veri, "dublaj")
+    calisma = _calisma("dublaj")
     calisma.mkdir(parents=True, exist_ok=True)
     son_dosyalar = []
     for sira, (dosya, yer) in enumerate(zip(dosyalar, yerlesim)):
@@ -679,11 +697,31 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
         else:
             son_dosyalar.append(dosya)
     yerlesim = [dict(yer, sure=dosya_suresi(d)) for yer, d in zip(yerlesim, son_dosyalar)]
+    if tam_sure and yerlesim and FFMPEG.ffmpeg():
+        # Son blok kaynağın sonunu aşıyorsa sona sığacak kadar hızlandırılır (en fazla
+        # SON_BLOK_AZAMI_HIZ); kalan küçük taşma `sureye_esitle` ile yumuşakça kırpılır.
+        yer = yerlesim[-1]
+        kalan = toplam - yer["bas"]
+        if yer["bas"] + yer["sure"] > toplam + 0.005 and kalan > 0.3:
+            ham = dosya_suresi(dosyalar[-1])
+            carpan = min(SON_BLOK_AZAMI_HIZ, ham / kalan * 1.01)
+            hizli = calisma / "blok-son-sigdir.wav"
+            ok, _hata = FFMPEG.calistir([FFMPEG.ffmpeg(), "-y", "-hide_banner", "-loglevel",
+                                         "error", "-i", str(dosyalar[-1]), "-filter:a",
+                                         f"atempo={carpan:.4f}", str(hizli)])
+            if ok and hizli.is_file():
+                son_dosyalar[-1] = hizli
+                yerlesim[-1] = dict(yer, hiz=round(carpan, 3), sure=dosya_suresi(hizli))
+                notlar.append(f"son blok sona sığsın diye {carpan:.2f}× hızlandırıldı")
     cikti = calisma / "seslendirme.wav"
     try:
         sahne_dublaji.karistir(son_dosyalar, yerlesim, toplam, cikti)
+        if tam_sure:
+            kirpilan = sahne_dublaji.sureye_esitle(cikti, toplam)
+            if kirpilan > 0.05:
+                notlar.append(f"sondaki {kirpilan:.2f} sn kaynağın süresini aştığı için kırpıldı")
     except (OSError, ValueError) as exc:
-        yield _dublaj_paketi(veri, klasor, "Bloklar birleştirilemedi: " + _ilk_satir(exc, 200))
+        yield paket("Bloklar birleştirilemedi: " + _ilk_satir(exc, 200))
         return None
     # Okuma sınırlarında yüksek başlayan okumayı yumuşat (bkz. ses_gecis); yalnız kazanç
     # değişir, yerleşim ve altyazı zamanları aynı kalır. Hata olursa ses olduğu gibi kalır.
@@ -704,7 +742,10 @@ def _sahneli_dublaj(veri, klasor, kod, kayit_ad, cevir, provider, edge_ses, gemi
     tasan = sum(1 for yer in yerlesim if yer["tasma"] > 0.05)
     notlar.append(f"sahneye göre hizalandı: {len(bloklar)} blok, {hizlanan} hızlandırıldı, "
                   f"{tasan} sonraki sahneye taştı (üst üste binme yok)")
-    calismayi_temizle(klasor, SAHNE_DUBLAJ_KLASORU)
+    if calisma_kok:
+        shutil.rmtree(_calisma(SAHNE_DUBLAJ_KLASORU), ignore_errors=True)
+    else:
+        calismayi_temizle(klasor, SAHNE_DUBLAJ_KLASORU)
     return cikti, [Path(yol) for yol in altyazilar], "\n".join(metinler), notlar
 
 
